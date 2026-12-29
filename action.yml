@@ -1,0 +1,40 @@
+# The scorecard as an action, so a private repository can run it with no token for this
+# one. It needs `nix` on the runner and the caller's repository checked out.
+name: security-scorecard
+description: Print where a repository stands against its security rule files. Report only.
+inputs:
+  rules:
+    description: The rule files (YAML), a shell pattern relative to the workspace.
+    required: true
+  odoo-log:
+    description: The log of an Odoo test run, to prove rules that name tests.
+    default: ""
+  lint-passed:
+    description: '"true" when the lint gate passed on this commit.'
+    default: "false"
+  nixos-stig:
+    description: '"true" to check the NixOS STIG high rules on the workspace flake''s nodes.'
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RULES: ${{ inputs.rules }}
+        ODOO_LOG: ${{ inputs.odoo-log }}
+        LINT_PASSED: ${{ inputs.lint-passed }}
+        NIXOS_STIG: ${{ inputs.nixos-stig }}
+      run: |
+        set -euo pipefail
+        args=()
+        if [ -n "$ODOO_LOG" ]; then args+=(--odoo-log "$ODOO_LOG"); fi
+        if [ "$LINT_PASSED" = true ]; then args+=(--lint-passed); fi
+        if [ "$NIXOS_STIG" = true ]; then
+          # --impure: the checks are a file outside the caller's flake.
+          nix --option eval-cores 1 eval --impure --json .#nixosConfigurations \
+            --apply "import $GITHUB_ACTION_PATH/nixos/stig-results.nix" > "$RUNNER_TEMP/stig.json"
+          args+=(--results "$RUNNER_TEMP/stig.json")
+        fi
+        # Unquoted on purpose: RULES is a pattern.
+        # shellcheck disable=SC2086
+        nix run "path:$GITHUB_ACTION_PATH#security-scorecard" -- $RULES "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
