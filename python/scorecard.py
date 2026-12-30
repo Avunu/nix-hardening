@@ -31,8 +31,19 @@ STATUSES = (
     "not_verified",
     "needs_decision",
     "not_applicable",
+    "not_checked",
 )
 NOT_PROVEN = "not_proven"
+
+# The groups of the all-guides view. Only a proven rule counts as passing: what
+# nobody or nothing has checked is shown apart, never as a pass.
+GROUPS = {
+    "Passing": ("met",),
+    "Failing": ("gap", "partial", "needs_decision"),
+    "Unproven": (NOT_PROVEN, "untested", "not_verified"),
+    "Not checked": ("not_checked",),
+    "Does not apply": ("not_applicable",),
+}
 
 # Odoo logs each test under its module's logger (odoo/tests/result.py): "Starting
 # Class.method ..." first, then "skipped ...", "FAIL: ..." or "ERROR: ..." when it
@@ -155,9 +166,10 @@ def _table(head: list[str], rows: list[list[object]]) -> list[str]:
     return [f"| {' | '.join(_cell(c) for c in row)} |" for row in lines]
 
 
-def report(
-    guide: str, rules: list[dict], results: dict[str, str], lint_passed: bool
-) -> str:
+def shown_status(
+    rules: list[dict], results: dict[str, str], lint_passed: bool
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Each rule's status in this run, and why any `met` rule is not proven."""
     shown: dict[str, str] = {}
     reasons: dict[str, list[str]] = {}
     for rule in rules:
@@ -167,12 +179,53 @@ def report(
             if why:
                 status, reasons[rule["id"]] = NOT_PROVEN, why
         shown[rule["id"]] = status
+    return shown, reasons
+
+
+def _severities(rules: list[dict]) -> list[str]:
+    found = {r["severity"] for r in rules}
+    known = ["high", "medium", "low"]
+    return [s for s in known if s in found] + sorted(found - set(known))
+
+
+def summary(
+    loaded: list[tuple[str, list[dict]]], results: dict[str, str], lint_passed: bool
+) -> str:
+    """Every guide by severity, in one table."""
+    counts: Counter = Counter()
+    for guide, rules in loaded:
+        shown, _ = shown_status(rules, results, lint_passed)
+        for rule in rules:
+            group = next(g for g, of in GROUPS.items() if shown[rule["id"]] in of)
+            counts[guide, rule["severity"], group] += 1
+    every = [rule for _, rules in loaded for rule in rules]
+    rows = []
+    for guide, severity in (
+        *((g, s) for g, rules in loaded for s in _severities(rules)),
+        *(("All guides", s) for s in _severities(every)),
+    ):
+        per = [
+            sum(
+                n
+                for (g, s, group), n in counts.items()
+                if s == severity and group == name and guide in (g, "All guides")
+            )
+            for name in GROUPS
+        ]
+        rows.append([guide, severity, *per, sum(per)])
+    out = ["## Where every guide stands", ""]
+    out += _table(["Guide", "Severity", *GROUPS, "All"], rows)
+    return "\n".join(out) + "\n"
+
+
+def report(
+    guide: str, rules: list[dict], results: dict[str, str], lint_passed: bool
+) -> str:
+    shown, reasons = shown_status(rules, results, lint_passed)
 
     out = [f"## {_cell(guide)}", ""]
     counts = Counter((shown[r["id"]], r["severity"]) for r in rules)
-    severities = ["high", "medium", "low"]
-    severities += sorted({r["severity"] for r in rules} - set(severities))
-    severities = [s for s in severities if any(sev == s for _, sev in counts)]
+    severities = _severities(rules)
     rows = []
     for status in (NOT_PROVEN, *STATUSES):
         per = [counts[status, s] for s in severities]
@@ -182,7 +235,7 @@ def report(
 
     outcomes: Counter = Counter()
     for rule in rules:
-        if rule["status"] != "not_applicable":
+        if rule["status"] not in ("not_applicable", "not_checked"):
             for outcome in rule.get("csf") or ["none named"]:
                 outcomes[outcome, shown[rule["id"]]] += 1
     if any(rule.get("csf") for rule in rules):
@@ -196,7 +249,10 @@ def report(
         )
 
     high = [
-        r for r in rules if r["severity"] == "high" and r["status"] != "not_applicable"
+        r
+        for r in rules
+        if r["severity"] == "high"
+        and r["status"] not in ("not_applicable", "not_checked")
     ]
     if high:
         out += ["", "### Rated high", ""]
@@ -265,6 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     print("# Security scorecard\n")
     print("Report only: nothing here fails a build. It covers only the guides below.")
     print("Not measured: training, incident response, vendor reviews.\n")
+    print(summary(loaded, results, args.lint_passed))
     for guide, rules in loaded:
         print(report(guide, rules, results, args.lint_passed))
     return 0
