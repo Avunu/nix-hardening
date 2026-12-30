@@ -28,6 +28,7 @@
       });
 
       lib.stigResults = import ./nixos/stig-results.nix;
+      lib.containerResults = import ./nixos/container-results.nix;
 
       formatter = each (system: nixpkgs.legacyPackages.${system}.nixfmt-rs);
     };
