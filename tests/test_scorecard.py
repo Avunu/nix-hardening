@@ -145,5 +145,18 @@ class TestCommand(unittest.TestCase):
                 self.assertEqual(self.run_main(text)[0], 2)
 
 
+class TestSummary(unittest.TestCase):
+    def test_only_a_proven_rule_counts_as_passing(self):
+        rules = [
+            rule(id="X-1", lint=["a"]),
+            rule(id="X-2", tests=[TEST]),
+            rule(id="X-3", status="untested"),
+            rule(id="X-4", status="not_checked"),
+        ]
+        table = scorecard.summary([("Guide", rules)], {}, lint_passed=True)
+        self.assertIn("| Guide | high | 1 | 0 | 2 | 1 | 0 | 4 |", table)
+        self.assertIn("| All guides | high | 1 | 0 | 2 | 1 | 0 | 4 |", table)
+
+
 if __name__ == "__main__":
     unittest.main()
