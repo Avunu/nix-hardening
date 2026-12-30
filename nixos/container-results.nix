@@ -8,9 +8,14 @@ let
   nodes = builtins.attrNames nixosConfigurations;
   inherit (nixosConfigurations.${builtins.head nodes}.pkgs) lib;
 
-  loopback = line: lib.hasPrefix "local " line || lib.hasInfix "127.0.0.1/32" line || lib.hasInfix "::1/128" line;
+  loopback =
+    line:
+    lib.hasPrefix "local " line || lib.hasInfix "127.0.0.1/32" line || lib.hasInfix "::1/128" line;
   rows =
-    text: builtins.filter (line: lib.hasPrefix "local " line || lib.hasPrefix "host" line) (lib.splitString "\n" text);
+    text:
+    builtins.filter (line: lib.hasPrefix "local " line || lib.hasPrefix "host" line) (
+      lib.splitString "\n" text
+    );
 
   # Each takes the node's `config` and the container's, and says whether DISA's check is met.
   checks = {
@@ -22,14 +27,18 @@ let
       _: c:
       (c.services.postgresql.settings.listen_addresses or "localhost") == "localhost"
       && lib.all loopback (rows c.services.postgresql.authentication);
-    # A PostgreSQL major its maker still supports (14 and later, to November 2026 and on).
+    # A PostgreSQL major its maker still supports (15 and later: 14 ended in November 2026).
     V-283674 = _: c: lib.versionAtLeast c.services.postgresql.package.version "15";
     # NGINX offers TLS 1.2 at the least.
     V-278381 =
       _: c:
-      lib.all (p: lib.elem p [ "TLSv1.2" "TLSv1.3" ]) (
-        lib.splitString " " c.services.nginx.sslProtocols
-      );
+      lib.all (
+        p:
+        lib.elem p [
+          "TLSv1.2"
+          "TLSv1.3"
+        ]
+      ) (lib.splitString " " c.services.nginx.sslProtocols);
     # NGINX's log goes to the journal, and the node ships the journal on.
     V-278396 =
       node: c:
