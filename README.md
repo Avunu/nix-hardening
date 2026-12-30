@@ -20,6 +20,7 @@ The scorecard only reports: no rule's status fails a build.
 | `action.yml`             | The GitHub action a project's workflow calls                |
 | `python/scorecard.py`    | Reads rule files and proofs, prints the report              |
 | `nixos/stig-results.nix` | Checks each node against the high rules of DISA's NixOS STIG |
+| `nixos/container-results.nix` | Checks app containers against DISA's PostgreSQL and NGINX STIGs |
 
 A STIG is a hardening guide published by DISA, a US Department of Defense agency.
 
