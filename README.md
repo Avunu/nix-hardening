@@ -33,7 +33,7 @@ A STIG is a hardening guide published by DISA, a US Department of Defense agency
 
 | Rule | What it checks |
 | --- | --- |
-| `V-268089` | SSH offers only allowed ciphers. DISA's three, unless a recorded deviation allows more |
+| `V-268089` | SSH offers only allowed ciphers: DISA's three, plus those a recorded deviation names |
 
 ```nix
 imports = [

@@ -45,28 +45,35 @@ let
   };
 
   # A node that carries this repository's module and has the rule turned on answers for
-  # itself, so its own allowed values and deviation count. Otherwise DISA's check decides.
-  own = id: name: nixosConfigurations.${name}.config.hardening.results.${id} or null;
+  # itself, so its own deviation counts. Otherwise DISA's check decides.
+  moduleSays = id: name: nixosConfigurations.${name}.config.hardening.results.${id} or null;
 
   result =
     id: check:
     let
       join = builtins.concatStringsSep ", ";
-      failing = builtins.filter (
-        name:
-        let
-          said = own id name;
-        in
-        if said == null then !check nixosConfigurations.${name}.config else lib.hasPrefix "failed" said
-      ) names;
-      accepted = builtins.filter (
-        name: own id name != null && lib.hasPrefix "accepted deviation" (own id name)
-      ) names;
+      said = lib.genAttrs names (moduleSays id);
+      saying =
+        prefix: builtins.filter (name: said.${name} != null && lib.hasPrefix prefix said.${name}) names;
+      failing =
+        saying "failed"
+        ++ builtins.filter (name: said.${name} == null && !check nixosConfigurations.${name}.config) names;
+      accepted = saying "accepted deviation: ";
+      reason = name: lib.removePrefix "accepted deviation: " said.${name};
+      reasons = lib.unique (map reason accepted);
+      # One reason for all is said once; different ones are said node by node.
+      deviations =
+        if builtins.length reasons == 1 then
+          "on ${join accepted}: ${builtins.head reasons}"
+        else
+          builtins.concatStringsSep "; " (map (name: "on ${name}: ${reason name}") accepted);
     in
     if failing != [ ] then
-      "failed on ${join failing}"
+      "failed on ${join (builtins.filter (name: builtins.elem name failing) names)}"
     else if accepted != [ ] then
-      "accepted deviation on ${join accepted}${lib.removePrefix "accepted deviation" (own id (builtins.head accepted))}"
+      "accepted deviation ${deviations}"
+    else if saying "not applicable" == names then
+      said.${builtins.head names}
     else
       "passed";
 in

@@ -2,6 +2,9 @@
 # is off until something turns it on: a site, or a profile through `fromProfile`.
 # `report` says where the system stands and still builds. `enforce` refuses to build one
 # that fails.
+#
+# This reads NixOS options. A site that replaces the file or the command line a service
+# is given is not seen here: a probe of the running machine covers that.
 { config, lib, ... }:
 let
   inherit (lib) mkOption types;
@@ -18,13 +21,18 @@ let
 
   rule = config.hardening.rules.V-268089;
   offered = ssh.settings.Ciphers or null;
-  refused = lib.subtractLists rule.allowed offered;
+  # A deviation names the ciphers it covers, so nothing widens the list under a reason
+  # that was never given for it.
+  allowed = guide ++ lib.optionals (rule.deviation != null) rule.deviation.ciphers;
+  refused = lib.subtractLists allowed offered;
+
+  # Every field of a deviation is read before anything else is said, so an incomplete
+  # one never builds.
+  recorded = rule.deviation == null || builtins.deepSeq rule.deviation true;
 
   # null when the system meets what the rule, as set here, asks.
   problem =
-    if rule.deviation == null && lib.subtractLists guide rule.allowed != [ ] then
-      "allows more than the guide does and records no deviation"
-    else if offered == null || offered == [ ] then
+    if offered == null || offered == [ ] then
       "sshd is left to choose its own ciphers"
     else if refused != [ ] then
       "SSH offers ciphers that are not allowed: ${lib.concatStringsSep ", " refused}"
@@ -33,6 +41,7 @@ let
 
   # An accepted deviation is never "passed": it is not what the guide asks.
   result =
+    assert recorded;
     if !ssh.enable then
       "not applicable: sshd is off"
     else if problem != null then
@@ -45,9 +54,18 @@ let
   failing = ssh.enable && problem != null;
 
   deviation = types.submodule {
-    options = lib.genAttrs [ "reason" "decidedBy" "reviewBy" ] (
-      _: mkOption { type = types.nonEmptyStr; }
-    );
+    options = {
+      ciphers = mkOption {
+        type = types.nonEmptyListOf types.str;
+        description = "The ciphers allowed beyond the guide's.";
+      };
+      reason = mkOption { type = types.nonEmptyStr; };
+      decidedBy = mkOption { type = types.nonEmptyStr; };
+      reviewBy = mkOption {
+        type = types.strMatching "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+        description = "The date to look again, YYYY-MM-DD. The scorecard stops accepting it after.";
+      };
+    };
   };
 in
 {
@@ -62,15 +80,10 @@ in
         default = "off";
         description = "Whether the SSH cipher rule is checked, and whether failing it stops the build.";
       };
-      allowed = mkOption {
-        type = types.listOf types.str;
-        default = guide;
-        description = "The ciphers sshd may offer. More than the guide's needs a `deviation`.";
-      };
       deviation = mkOption {
         type = types.nullOr deviation;
         default = null;
-        description = "Why this system allows more than the guide, who decided it, and until when.";
+        description = "What this system allows beyond the guide, why, who decided it, and until when.";
       };
     };
     results = mkOption {
@@ -85,7 +98,7 @@ in
 
     assertions = [
       {
-        assertion = !(rule.level == "enforce" && failing);
+        assertion = rule.level == "off" || (recorded && !(rule.level == "enforce" && failing));
         message = "hardening: V-268089: ${toString problem}";
       }
     ];

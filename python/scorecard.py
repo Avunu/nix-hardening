@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -38,6 +39,7 @@ NOT_PROVEN = "not_proven"
 # own list and not the guide's. It is not a pass.
 ACCEPTED = "accepted"
 _ACCEPTED_PROOF = "accepted deviation"
+_REVIEW_BY = re.compile(r"review by (\d{4}-\d{2}-\d{2})")
 
 # The groups of the all-guides view. Only a proven rule counts as passing: what
 # nobody or nothing has checked is shown apart, never as a pass.
@@ -95,9 +97,11 @@ def read_odoo_log(text: str) -> dict[str, str]:
 
 
 def merge(results: dict[str, str], more: dict[str, str]) -> None:
-    """Add one input's outcomes. A proof that did not pass anywhere stays so."""
+    """Add one input's outcomes. A proof that did not pass anywhere stays so, and a
+    failure wins over an accepted deviation."""
     for key, outcome in more.items():
-        if results.get(key, "passed") == "passed":
+        had = results.get(key, "passed")
+        if had == "passed" or (had.startswith(_ACCEPTED_PROOF) and outcome != "passed"):
             results[key] = outcome
 
 
@@ -131,20 +135,29 @@ def missing_proof(rule: dict, results: dict[str, str], lint_passed: bool) -> lis
     return reasons
 
 
-def accepted_proofs(rule: dict, results: dict[str, str]) -> list[str]:
-    """The rule's accepted deviations, when every other proof it names passed."""
-    said = {test: results.get(test, "not run") for test in rule.get("tests") or []}
-    accepted = [
-        f"{test}: {outcome}"
-        for test, outcome in said.items()
-        if outcome.startswith(_ACCEPTED_PROOF)
-    ]
-    others_passed = all(
-        results.get(odoo_key(test) or test) == "passed"
-        for test, outcome in said.items()
-        if not outcome.startswith(_ACCEPTED_PROOF)
-    )
-    return accepted if others_passed else []
+def _in_date(outcome: str) -> bool:
+    """Whether an accepted deviation's review date has not passed."""
+    found = _REVIEW_BY.search(outcome)
+    return bool(found) and found[1] >= date.today().isoformat()
+
+
+def accepted_proofs(
+    rule: dict, results: dict[str, str], lint_passed: bool
+) -> list[str]:
+    """The rule's accepted deviations, when every other proof it names passed. A rule
+    that records a shortfall of its own (`partial`, say) keeps it."""
+    if rule["status"] not in ("met", "gap"):
+        return []
+    accepted = []
+    for test in rule.get("tests") or []:
+        outcome = results.get(odoo_key(test) or test, "not run")
+        if outcome.startswith(_ACCEPTED_PROOF) and _in_date(outcome):
+            accepted.append(f"{test}: {outcome}")
+        elif outcome != "passed":
+            return []
+    if rule.get("lint") and not lint_passed:
+        return []
+    return accepted
 
 
 def load_rules(path: Path) -> tuple[str, list[dict]]:
@@ -196,7 +209,7 @@ def shown_status(
     for rule in rules:
         status = rule["status"]
         if status not in ("not_applicable", "not_checked") and accepted_proofs(
-            rule, results
+            rule, results, lint_passed
         ):
             status = ACCEPTED
         elif status == "met":
@@ -298,7 +311,7 @@ def report(
             ["Rule", "Why"], [[rule, "; ".join(why)] for rule, why in reasons.items()]
         )
     accepted = [
-        [rule["id"], "; ".join(accepted_proofs(rule, results))]
+        [rule["id"], "; ".join(accepted_proofs(rule, results, lint_passed))]
         for rule in rules
         if shown[rule["id"]] == ACCEPTED
     ]

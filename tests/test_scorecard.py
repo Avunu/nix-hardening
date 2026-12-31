@@ -159,7 +159,7 @@ class TestSummary(unittest.TestCase):
 
 
 class TestAcceptedDeviation(unittest.TestCase):
-    SAID = "accepted deviation on node1: No FIPS mode (Gideon, review by 2027-12-29)"
+    SAID = "accepted deviation on node1: No FIPS mode (Gideon, review by 2999-12-31)"
 
     def test_it_is_shown_apart_with_its_reason_and_never_as_a_pass(self):
         for declared in ("met", "gap"):
@@ -177,6 +177,27 @@ class TestAcceptedDeviation(unittest.TestCase):
         results = {"stig: X-1": self.SAID, "check: other": "failed"}
         table = scorecard.summary([("Guide", rules)], results, lint_passed=True)
         self.assertIn("| Guide | high | 0 | 0 | 0 | 1 | 0 | 0 | 1 |", table)
+
+    def test_a_partial_rule_stays_partial(self):
+        rules = [rule(status="partial", tests=["stig: X-1"])]
+        table = scorecard.summary([("Guide", rules)], {"stig: X-1": self.SAID}, True)
+        self.assertIn("| Guide | high | 0 | 0 | 1 | 0 | 0 | 0 | 1 |", table)
+
+    def test_a_lint_rule_that_did_not_run_blocks_the_deviation(self):
+        rules = [rule(tests=["stig: X-1"], lint=["a"])]
+        table = scorecard.summary([("Guide", rules)], {"stig: X-1": self.SAID}, False)
+        self.assertIn("| Guide | high | 0 | 0 | 0 | 1 | 0 | 0 | 1 |", table)
+
+    def test_a_deviation_past_its_review_date_is_no_longer_accepted(self):
+        rules = [rule(status="gap", tests=["stig: X-1"])]
+        results = {"stig: X-1": self.SAID.replace("2999-12-31", "2020-01-01")}
+        table = scorecard.summary([("Guide", rules)], results, lint_passed=True)
+        self.assertIn("| Guide | high | 0 | 0 | 1 | 0 | 0 | 0 | 1 |", table)
+
+    def test_a_failure_in_another_input_wins_over_the_deviation(self):
+        results = {"a": self.SAID, "b": "failed on node2"}
+        scorecard.merge(results, {"a": "failed on node2", "b": self.SAID})
+        self.assertEqual(results, {"a": "failed on node2", "b": "failed on node2"})
 
 
 if __name__ == "__main__":
