@@ -44,12 +44,38 @@ let
     V-268176 = c: c.services.openssh.settings.UsePAM or false;
   };
 
+  # A node that carries this repository's module and has the rule turned on answers for
+  # itself, so its own deviation counts. Otherwise DISA's check decides.
+  moduleSays = id: name: nixosConfigurations.${name}.config.hardening.results.${id} or null;
+
   result =
-    check:
+    id: check:
     let
-      failing = builtins.filter (name: !check nixosConfigurations.${name}.config) names;
+      join = builtins.concatStringsSep ", ";
+      said = lib.genAttrs names (moduleSays id);
+      saying =
+        prefix: builtins.filter (name: said.${name} != null && lib.hasPrefix prefix said.${name}) names;
+      failing =
+        saying "failed"
+        ++ builtins.filter (name: said.${name} == null && !check nixosConfigurations.${name}.config) names;
+      accepted = saying "accepted deviation: ";
+      reason = name: lib.removePrefix "accepted deviation: " said.${name};
+      reasons = lib.unique (map reason accepted);
+      # One reason for all is said once; different ones are said node by node.
+      deviations =
+        if builtins.length reasons == 1 then
+          "on ${join accepted}: ${builtins.head reasons}"
+        else
+          builtins.concatStringsSep "; " (map (name: "on ${name}: ${reason name}") accepted);
     in
-    if failing == [ ] then "passed" else "failed on ${builtins.concatStringsSep ", " failing}";
+    if failing != [ ] then
+      "failed on ${join (builtins.filter (name: builtins.elem name failing) names)}"
+    else if accepted != [ ] then
+      "accepted deviation ${deviations}"
+    else if saying "not applicable" == names then
+      said.${builtins.head names}
+    else
+      "passed";
 in
 if names == [ ] then
   throw "stig-results: no node to check"
@@ -57,6 +83,6 @@ else
   builtins.listToAttrs (
     map (id: {
       name = "stig: ${id}";
-      value = result checks.${id};
+      value = result id checks.${id};
     }) (builtins.attrNames checks)
   )

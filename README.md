@@ -1,7 +1,9 @@
 # nix-hardening
 
-Security checks that Avunu's projects share. Each project keeps its own rule files;
-this repository holds only what is the same for all of them.
+Security checks that Avunu's projects share: the rules, the checks that answer them, and
+the scorecard. Each project keeps its own rule files and facts. An organization keeps its
+choices as data, such as
+[hardening-standards-profile](https://github.com/Avunu/hardening-standards-profile).
 
 ```
 project's rule files (YAML)  ─┐
@@ -9,7 +11,8 @@ project's test log, lint     ─┼─> scorecard ─> summary page of the run
 NixOS checks (for clusters)  ─┘
 ```
 
-The scorecard only reports: no rule's status fails a build.
+The scorecard only reports. A rule of the NixOS module can stop a build, and only when
+something sets it to `enforce`.
 
 **Never name a client here**, in code, tests, commit messages or pull requests.
 
@@ -17,6 +20,8 @@ The scorecard only reports: no rule's status fails a build.
 
 | Path                     | What it is                                                  |
 | ------------------------ | ----------------------------------------------------------- |
+| `modules/default.nix`    | NixOS module: rules a system checks on itself, off by default |
+| `modules/from-profile.nix` | Turns an organization's profile (TOML) into module settings |
 | `action.yml`             | The GitHub action a project's workflow calls                |
 | `python/scorecard.py`    | Reads rule files and proofs, prints the report              |
 | `nixos/stig-results.nix` | Checks each node against the high rules of DISA's NixOS STIG |
@@ -24,7 +29,24 @@ The scorecard only reports: no rule's status fails a build.
 
 A STIG is a hardening guide published by DISA, a US Department of Defense agency.
 
-## Use it
+## Rules in the module
+
+| Rule | What it checks |
+| --- | --- |
+| `V-268089` | SSH offers only allowed ciphers: DISA's three, plus those a recorded deviation names |
+
+```nix
+imports = [
+  nix-hardening.nixosModules.default
+  (nix-hardening.lib.fromProfile "${hardening-profile}/profile.toml")
+];
+```
+
+Each rule has a `level`: `off` (the default), `report` (warn, still build) or `enforce`
+(refuse to build). `config.hardening.results` says where each rule stands. A system that
+meets its own list and not the guide's is an `accepted deviation`, never `passed`.
+
+## Use the scorecard
 
 ```yaml
 - uses: Avunu/nix-hardening@<commit>
@@ -33,9 +55,6 @@ A STIG is a hardening guide published by DISA, a US Department of Defense agency
     lint-passed: "true"
 ```
 
-This repository is private. Its Actions settings let the organization's other private
-repositories use the action.
-
 ## Check it
 
-`nix flake check` runs the unit tests.
+`nix flake check` runs the tests.
