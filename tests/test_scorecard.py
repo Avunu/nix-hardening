@@ -154,8 +154,29 @@ class TestSummary(unittest.TestCase):
             rule(id="X-4", status="not_checked"),
         ]
         table = scorecard.summary([("Guide", rules)], {}, lint_passed=True)
-        self.assertIn("| Guide | high | 1 | 0 | 2 | 1 | 0 | 4 |", table)
-        self.assertIn("| All guides | high | 1 | 0 | 2 | 1 | 0 | 4 |", table)
+        self.assertIn("| Guide | high | 1 | 0 | 0 | 2 | 1 | 0 | 4 |", table)
+        self.assertIn("| All guides | high | 1 | 0 | 0 | 2 | 1 | 0 | 4 |", table)
+
+
+class TestAcceptedDeviation(unittest.TestCase):
+    SAID = "accepted deviation on node1: No FIPS mode (Gideon, review by 2027-12-29)"
+
+    def test_it_is_shown_apart_with_its_reason_and_never_as_a_pass(self):
+        for declared in ("met", "gap"):
+            rules = [rule(status=declared, tests=["stig: X-1"])]
+            results = {"stig: X-1": self.SAID}
+            with self.subTest(declared):
+                table = scorecard.summary([("Guide", rules)], results, lint_passed=True)
+                self.assertIn("| Guide | high | 0 | 1 | 0 | 0 | 0 | 0 | 1 |", table)
+                section = scorecard.report("Guide", rules, results, lint_passed=True)
+                self.assertIn(f"| X-1 | stig: X-1: {self.SAID} |", section)
+                self.assertNotIn("did not pass", section)
+
+    def test_another_proof_that_fails_wins_over_the_deviation(self):
+        rules = [rule(tests=["stig: X-1", "check: other"])]
+        results = {"stig: X-1": self.SAID, "check: other": "failed"}
+        table = scorecard.summary([("Guide", rules)], results, lint_passed=True)
+        self.assertIn("| Guide | high | 0 | 0 | 0 | 1 | 0 | 0 | 1 |", table)
 
 
 if __name__ == "__main__":

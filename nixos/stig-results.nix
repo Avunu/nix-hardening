@@ -44,12 +44,31 @@ let
     V-268176 = c: c.services.openssh.settings.UsePAM or false;
   };
 
+  # A node that carries this repository's module and has the rule turned on answers for
+  # itself, so its own allowed values and deviation count. Otherwise DISA's check decides.
+  own = id: name: nixosConfigurations.${name}.config.hardening.results.${id} or null;
+
   result =
-    check:
+    id: check:
     let
-      failing = builtins.filter (name: !check nixosConfigurations.${name}.config) names;
+      join = builtins.concatStringsSep ", ";
+      failing = builtins.filter (
+        name:
+        let
+          said = own id name;
+        in
+        if said == null then !check nixosConfigurations.${name}.config else lib.hasPrefix "failed" said
+      ) names;
+      accepted = builtins.filter (
+        name: own id name != null && lib.hasPrefix "accepted deviation" (own id name)
+      ) names;
     in
-    if failing == [ ] then "passed" else "failed on ${builtins.concatStringsSep ", " failing}";
+    if failing != [ ] then
+      "failed on ${join failing}"
+    else if accepted != [ ] then
+      "accepted deviation on ${join accepted}${lib.removePrefix "accepted deviation" (own id (builtins.head accepted))}"
+    else
+      "passed";
 in
 if names == [ ] then
   throw "stig-results: no node to check"
@@ -57,6 +76,6 @@ else
   builtins.listToAttrs (
     map (id: {
       name = "stig: ${id}";
-      value = result checks.${id};
+      value = result id checks.${id};
     }) (builtins.attrNames checks)
   )

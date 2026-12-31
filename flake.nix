@@ -4,7 +4,7 @@
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
-    { nixpkgs, ... }:
+    { self, nixpkgs, ... }:
     let
       each = nixpkgs.lib.genAttrs [
         "x86_64-linux"
@@ -25,8 +25,19 @@
           pkgs = nixpkgs.legacyPackages.${system};
           scorecard = (packagesFor system).security-scorecard;
         };
+        ssh-ciphers = import ./checks/ssh-ciphers.nix {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit (nixpkgs) lib;
+          hardening = {
+            nixosModule = self.nixosModules.default;
+            inherit (self.lib) fromProfile stigResults;
+          };
+        };
       });
 
+      nixosModules.default = ./modules/default.nix;
+
+      lib.fromProfile = import ./modules/from-profile.nix;
       lib.stigResults = import ./nixos/stig-results.nix;
       lib.containerResults = import ./nixos/container-results.nix;
 
